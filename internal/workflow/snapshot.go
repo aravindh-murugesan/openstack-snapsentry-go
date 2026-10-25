@@ -298,11 +298,12 @@ func processVolume(ctx context.Context, client *openstack.Client, vol volumes.Vo
 
 			if notifier != nil {
 				successNotify := notifications.SnapshotCreationSuccess{
-					Service:    "snapsentry",
-					VMID:       serverAttachmentIDs,
-					VolumeID:   vol.ID,
-					SnapshotID: createdSnap.ID,
-					Window:     result.Window,
+					Service:              "snapsentry",
+					VMID:                 serverAttachmentIDs,
+					VolumeID:             vol.ID,
+					SnapshotID:           createdSnap.ID,
+					SnapshotCreationTime: createdSnap.CreatedAt,
+					Window:               result.Window,
 				}
 				jsonBytes, err := json.Marshal(successNotify)
 				if err != nil {
