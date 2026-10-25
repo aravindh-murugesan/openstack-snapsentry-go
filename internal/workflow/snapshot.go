@@ -279,6 +279,16 @@ func processVolume(ctx context.Context, client *openstack.Client, vol volumes.Vo
 
 		policyLogger.Debug("Sending create request to OpenStack", "snapshot_name", snapName)
 		createdSnap, reqID, err := client.CreateManagedSnapshot(ctx, vol.ID, snapName, snapMeta)
+		serverAttachmentIDs := "Not Attached"
+		if len(vol.Attachments) == 1 {
+			serverAttachmentIDs = vol.Attachments[0].ServerID
+		} else if len(vol.Attachments) > 1 {
+			serverAttachmentIDs = ""
+			for _, _v := range vol.Attachments {
+				serverAttachmentIDs += fmt.Sprintf("%s ", _v.ServerID)
+			}
+		}
+
 		if err == nil {
 			// Success path
 			policyLogger.Info("Snapshot resource successfully created",
@@ -289,6 +299,7 @@ func processVolume(ctx context.Context, client *openstack.Client, vol volumes.Vo
 			if notifier != nil {
 				successNotify := notifications.SnapshotCreationSuccess{
 					Service:    "snapsentry",
+					VMID:       serverAttachmentIDs,
 					VolumeID:   vol.ID,
 					SnapshotID: createdSnap.ID,
 					Window:     result.Window,
@@ -319,6 +330,7 @@ func processVolume(ctx context.Context, client *openstack.Client, vol volumes.Vo
 			snapFailNotify := notifications.SnapshotCreationFailure{
 				Service:    "snapsentry",
 				VolumeID:   vol.ID,
+				VMID:       serverAttachmentIDs,
 				Window:     result.Window,
 				SnapshotID: createdSnap.ID,
 				Message:    fmt.Sprintf("Snapsentry Snapshot has failed due to %s. ", err),
