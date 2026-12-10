@@ -314,7 +314,7 @@ func processVolume(ctx context.Context, client *openstack.Client, vol volumes.Vo
 				} else {
 					policyLogger.Debug("Attempting to dispatch success notification")
 					notifier.Dispatch(
-						ctx, notifications.EventTypeSuccess,
+						ctx, notifications.StatusSuccess,
 						fmt.Sprintf("Snapshot Creation Success: %s", vol.ID),
 						string(jsonBytes),
 					)
@@ -380,7 +380,7 @@ func processVolume(ctx context.Context, client *openstack.Client, vol volumes.Vo
 				} else {
 					policyLogger.Debug("Attempting to dispatch failure notification")
 					notifier.Dispatch(
-						ctx, notifications.EventTypeFailure,
+						ctx, notifications.StatusFailure,
 						fmt.Sprintf("Snapshot Creation Failed: %s", vol.ID),
 						string(jsonBytes),
 					)

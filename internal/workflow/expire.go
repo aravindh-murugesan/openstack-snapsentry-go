@@ -124,7 +124,7 @@ func processSnapshotExpiry(ctx context.Context, client openstack.Client, snap sn
 			} else {
 				snapLog.Debug("Attempting to dispatch failure notification")
 				notifier.Dispatch(
-					ctx, notifications.EventTypeFailure,
+					ctx, notifications.StatusFailure,
 					fmt.Sprintf("Snapshot Expiry Failed: %s", snap.ID),
 					string(jsonBytes),
 				)
@@ -153,7 +153,7 @@ func processSnapshotExpiry(ctx context.Context, client openstack.Client, snap sn
 		} else {
 			snapLog.Debug("Attempting to dispatch success notification")
 			notifier.Dispatch(
-				ctx, notifications.EventTypeSuccess,
+				ctx, notifications.StatusSuccess,
 				fmt.Sprintf("Snapshot Expiry Success: %s", snap.ID),
 				string(jsonBytes),
 			)

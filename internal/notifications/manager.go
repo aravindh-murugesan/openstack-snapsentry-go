@@ -11,11 +11,11 @@ import (
 	"github.com/nikoksr/notify/service/http"
 )
 
-type EventType string
+type Status string
 
 const (
-	EventTypeSuccess EventType = "success"
-	EventTypeFailure EventType = "failure"
+	StatusSuccess Status = "success"
+	StatusFailure Status = "failure"
 )
 
 type NotificationManager struct {
@@ -26,17 +26,17 @@ type NotificationManager struct {
 
 func (nm *NotificationManager) Dispatch(
 	ctx context.Context,
-	eventType EventType,
+	status Status,
 	subject string,
 	message string,
 ) {
-	switch eventType {
-	case EventTypeSuccess:
+	switch status {
+	case StatusSuccess:
 		nm.Logger.Debug("Notification Type: Success", slog.String("message", message))
 		if err := nm.AllNotifier.Send(ctx, subject, message); err != nil {
 			nm.Logger.Error("Failed to send success notification", slog.String("error", err.Error()))
 		}
-	case EventTypeFailure:
+	case StatusFailure:
 		nm.Logger.Error("Notification Type: Failure", slog.String("message", message))
 		if err := nm.FailureNotifier.Send(ctx, subject, message); err != nil {
 			nm.Logger.Error("Failed to send failure notification", slog.String("error", err.Error()))
@@ -45,7 +45,7 @@ func (nm *NotificationManager) Dispatch(
 			nm.Logger.Error("Failed to send failure notification", slog.String("error", err.Error()))
 		}
 	default:
-		nm.Logger.Error("Unknown event type", slog.String("event_type", string(eventType)), slog.String("message", message))
+		nm.Logger.Error("Unknown status", slog.String("status", string(status)), slog.String("message", message))
 	}
 }
 
