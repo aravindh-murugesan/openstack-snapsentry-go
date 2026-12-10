@@ -10,6 +10,7 @@ import (
 	"github.com/aravindh-murugesan/openstack-snapsentry-go/internal/cloud"
 	"github.com/gophercloud/gophercloud/v2"
 	"github.com/gophercloud/gophercloud/v2/openstack"
+	"github.com/gophercloud/gophercloud/v2/openstack/identity/v3/tokens"
 	"github.com/gophercloud/utils/v2/openstack/clientconfig"
 )
 
@@ -28,6 +29,9 @@ type Client struct {
 
 	Region    string
 	Interface string
+
+	// Project Details
+	ProjectID string
 }
 
 // executeWithRetry is a helper to run any operation using the client's retry configuration.
@@ -135,6 +139,17 @@ func (c *Client) NewClient() error {
 	c.IdentityClient = identity
 	c.Region = cloudConfig.RegionName
 	c.Interface = cloudConfig.EndpointType
+
+	if r, ok := provider.GetAuthResult().(interface {
+		ExtractProject() (*tokens.Project, error)
+	}); ok {
+		if project, err := r.ExtractProject(); err == nil && project != nil {
+			c.ProjectID = project.ID
+		}
+	}
+	if c.ProjectID == "" {
+		slog.Warn("Could not determine project ID from token", "profile", c.ProfileName)
+	}
 
 	return nil
 }

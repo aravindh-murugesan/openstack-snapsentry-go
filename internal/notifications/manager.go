@@ -6,46 +6,60 @@ import (
 	"log/slog"
 	stdhttp "net/http"
 	"strings"
+	"time"
 
 	"github.com/nikoksr/notify"
 	"github.com/nikoksr/notify/service/http"
 )
 
-type EventType string
+type Status string
 
 const (
-	EventTypeSuccess EventType = "success"
-	EventTypeFailure EventType = "failure"
+	StatusSuccess Status = "success"
+	StatusFailure Status = "failure"
 )
+
+// defaultSendTimeout limits how long a notifier group may take to deliver one notification.
+const defaultSendTimeout = 30 * time.Second
 
 type NotificationManager struct {
 	FailureNotifier *notify.Notify
 	AllNotifier     *notify.Notify
 	Logger          *slog.Logger
+	// SendTimeout applies to each notifier group separately.
+	SendTimeout time.Duration
+}
+
+// send delivers a notification with its own deadline, so that an expired workflow
+// cannot cancel it and an unresponsive webhook cannot block the workflow.
+func (nm *NotificationManager) send(ctx context.Context, notifier *notify.Notify, subject, message string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), nm.SendTimeout)
+	defer cancel()
+	return notifier.Send(ctx, subject, message)
 }
 
 func (nm *NotificationManager) Dispatch(
 	ctx context.Context,
-	eventType EventType,
+	status Status,
 	subject string,
 	message string,
 ) {
-	switch eventType {
-	case EventTypeSuccess:
+	switch status {
+	case StatusSuccess:
 		nm.Logger.Debug("Notification Type: Success", slog.String("message", message))
-		if err := nm.AllNotifier.Send(ctx, subject, message); err != nil {
+		if err := nm.send(ctx, nm.AllNotifier, subject, message); err != nil {
 			nm.Logger.Error("Failed to send success notification", slog.String("error", err.Error()))
 		}
-	case EventTypeFailure:
+	case StatusFailure:
 		nm.Logger.Error("Notification Type: Failure", slog.String("message", message))
-		if err := nm.FailureNotifier.Send(ctx, subject, message); err != nil {
+		if err := nm.send(ctx, nm.FailureNotifier, subject, message); err != nil {
 			nm.Logger.Error("Failed to send failure notification", slog.String("error", err.Error()))
 		}
-		if err := nm.AllNotifier.Send(ctx, subject, message); err != nil {
+		if err := nm.send(ctx, nm.AllNotifier, subject, message); err != nil {
 			nm.Logger.Error("Failed to send failure notification", slog.String("error", err.Error()))
 		}
 	default:
-		nm.Logger.Error("Unknown event type", slog.String("event_type", string(eventType)), slog.String("message", message))
+		nm.Logger.Error("Unknown status", slog.String("status", string(status)), slog.String("message", message))
 	}
 }
 
@@ -98,6 +112,7 @@ func NewNotificationManager(targets []NotificationTarget, logger *slog.Logger) *
 		FailureNotifier: notify.NewWithServices(failureHooks),
 		AllNotifier:     notify.NewWithServices(allHooks),
 		Logger:          logger,
+		SendTimeout:     defaultSendTimeout,
 	}
 
 	return nm

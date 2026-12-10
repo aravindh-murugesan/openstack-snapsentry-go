@@ -109,12 +109,17 @@ func processSnapshotExpiry(ctx context.Context, client openstack.Client, snap sn
 	if err != nil {
 		snapLog.Error("Failed to delete snapshot", "error", err, "request_id", reqID, "expires_at", meta.ExpiryDate)
 		if notifier != nil {
-			snapDelFailNotify := notifications.SnapshotExpiryFailure{
+			snapDelFailNotify := notifications.SnapshotExpiryEvent{
+				EventType:        notifications.EventSnapshotExpiry,
+				Status:           notifications.StatusFailure,
+				Message:          notifications.BuildMessage(notifications.EventSnapshotExpiry, notifications.StatusFailure, snap.ID),
+				Error:            err.Error(),
 				Service:          "snapsentry",
+				SnapshotName:     snap.Name,
 				SnapshotID:       snap.ID,
+				ProjectID:        client.ProjectID,
 				VolumeID:         snap.VolumeID,
 				SnapshotMetadata: *meta,
-				Message:          fmt.Sprintf("Failed to delete snapshot due to %s", err),
 			}
 			jsonBytes, err := json.Marshal(snapDelFailNotify)
 			if err != nil {
@@ -122,8 +127,8 @@ func processSnapshotExpiry(ctx context.Context, client openstack.Client, snap sn
 			} else {
 				snapLog.Debug("Attempting to dispatch failure notification")
 				notifier.Dispatch(
-					ctx, notifications.EventTypeFailure,
-					fmt.Sprintf("Snapshot Expiry Failed: %s", snap.ID),
+					ctx, snapDelFailNotify.Status,
+					snapDelFailNotify.Message,
 					string(jsonBytes),
 				)
 			}
@@ -137,9 +142,14 @@ func processSnapshotExpiry(ctx context.Context, client openstack.Client, snap sn
 	snapLog.Info("Snapshot deleted successfully", "request_id", reqID, "expires_at", meta.ExpiryDate)
 
 	if notifier != nil {
-		successNotify := notifications.SnapshotExpirySuccess{
+		successNotify := notifications.SnapshotExpiryEvent{
+			EventType:        notifications.EventSnapshotExpiry,
+			Status:           notifications.StatusSuccess,
+			Message:          notifications.BuildMessage(notifications.EventSnapshotExpiry, notifications.StatusSuccess, snap.ID),
 			Service:          "snapsentry",
+			SnapshotName:     snap.Name,
 			SnapshotID:       snap.ID,
+			ProjectID:        client.ProjectID,
 			VolumeID:         snap.VolumeID,
 			SnapshotMetadata: *meta,
 		}
@@ -149,8 +159,8 @@ func processSnapshotExpiry(ctx context.Context, client openstack.Client, snap sn
 		} else {
 			snapLog.Debug("Attempting to dispatch success notification")
 			notifier.Dispatch(
-				ctx, notifications.EventTypeSuccess,
-				fmt.Sprintf("Snapshot Expiry Success: %s", snap.ID),
+				ctx, successNotify.Status,
+				successNotify.Message,
 				string(jsonBytes),
 			)
 		}

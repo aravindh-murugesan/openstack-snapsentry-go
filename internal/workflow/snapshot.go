@@ -297,12 +297,18 @@ func processVolume(ctx context.Context, client *openstack.Client, vol volumes.Vo
 			)
 
 			if notifier != nil {
-				successNotify := notifications.SnapshotCreationSuccess{
+				successNotify := notifications.SnapshotCreationEvent{
+					EventType:            notifications.EventSnapshotCreation,
+					Status:               notifications.StatusSuccess,
+					Message:              notifications.BuildMessage(notifications.EventSnapshotCreation, notifications.StatusSuccess, vol.ID),
 					Service:              "snapsentry",
 					VMID:                 serverAttachmentIDs,
+					ProjectID:            client.ProjectID,
 					VolumeID:             vol.ID,
+					SnapshotName:         snapName,
 					SnapshotID:           createdSnap.ID,
-					SnapshotCreationTime: createdSnap.CreatedAt,
+					SnapshotCreationTime: &createdSnap.CreatedAt,
+					SnapshotMetadata:     result.Metadata,
 					Window:               result.Window,
 				}
 				jsonBytes, err := json.Marshal(successNotify)
@@ -311,8 +317,8 @@ func processVolume(ctx context.Context, client *openstack.Client, vol volumes.Vo
 				} else {
 					policyLogger.Debug("Attempting to dispatch success notification")
 					notifier.Dispatch(
-						ctx, notifications.EventTypeSuccess,
-						fmt.Sprintf("Snapshot Creation Success: %s", vol.ID),
+						ctx, successNotify.Status,
+						successNotify.Message,
 						string(jsonBytes),
 					)
 				}
@@ -328,13 +334,19 @@ func processVolume(ctx context.Context, client *openstack.Client, vol volumes.Vo
 				"snapshot_id", createdSnap.ID,
 			)
 
-			snapFailNotify := notifications.SnapshotCreationFailure{
-				Service:    "snapsentry",
-				VolumeID:   vol.ID,
-				VMID:       serverAttachmentIDs,
-				Window:     result.Window,
-				SnapshotID: createdSnap.ID,
-				Message:    fmt.Sprintf("Snapsentry Snapshot has failed due to %s. ", err),
+			snapFailNotify := notifications.SnapshotCreationEvent{
+				EventType:        notifications.EventSnapshotCreation,
+				Status:           notifications.StatusFailure,
+				Message:          notifications.BuildMessage(notifications.EventSnapshotCreation, notifications.StatusFailure, vol.ID),
+				Error:            err.Error(),
+				Service:          "snapsentry",
+				VolumeID:         vol.ID,
+				ProjectID:        client.ProjectID,
+				VMID:             serverAttachmentIDs,
+				Window:           result.Window,
+				SnapshotID:       createdSnap.ID,
+				SnapshotName:     snapName,
+				SnapshotMetadata: result.Metadata,
 			}
 
 			// SAFETY CHECK: Orphaned Resource Cleanup
@@ -351,7 +363,9 @@ func processVolume(ctx context.Context, client *openstack.Client, vol volumes.Vo
 					// CRITICAL: We failed to create it AND failed to delete the zombie resource.
 
 					execErrors = errors.Join(execErrors, fmt.Errorf("%s policy orphaned snapshot cleanup failed; manual intervention required. %w", policyType, cleanupErr))
-					snapFailNotify.Message += fmt.Sprintf("Orphaned snapshot cleanup failed; manual intervention required (Request ID: %s)", delReqID)
+					snapFailNotify.CleanupStatus = notifications.StatusFailure
+					snapFailNotify.Message += "; orphaned snapshot cleanup failed, manual intervention required"
+					snapFailNotify.Error += fmt.Sprintf("; cleanup failed: %s (Request ID: %s)", cleanupErr, delReqID)
 					policyLogger.Error("Orphaned snapshot cleanup failed; manual intervention required",
 						"error", cleanupErr,
 						"snapshot_id", createdSnap.ID,
@@ -359,7 +373,7 @@ func processVolume(ctx context.Context, client *openstack.Client, vol volumes.Vo
 					)
 				} else {
 					// INFO: We failed to create it, but at least we cleaned up the mess.
-					snapFailNotify.Message += fmt.Sprintf("Orphaned snapshot successfully clean up (Request ID: %s).", delReqID)
+					snapFailNotify.CleanupStatus = notifications.StatusSuccess
 					policyLogger.Info("Orphaned snapshot successfully cleaned up",
 						"snapshot_id", createdSnap.ID,
 						"cleanup_request_id", delReqID,
@@ -374,8 +388,8 @@ func processVolume(ctx context.Context, client *openstack.Client, vol volumes.Vo
 				} else {
 					policyLogger.Debug("Attempting to dispatch failure notification")
 					notifier.Dispatch(
-						ctx, notifications.EventTypeFailure,
-						fmt.Sprintf("Snapshot Creation Failed: %s", vol.ID),
+						ctx, snapFailNotify.Status,
+						snapFailNotify.Message,
 						string(jsonBytes),
 					)
 				}
