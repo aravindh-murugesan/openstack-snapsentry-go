@@ -14,9 +14,9 @@ type LastSnapshotInfo struct {
 
 // SnapshotPolicyWindow contains information about the policy window.
 type SnapshotPolicyWindow struct {
-	StartTime     time.Time
-	EndTime       time.Time
-	ValidatedTime time.Time
+	StartTime     time.Time `json:"start_time"`
+	EndTime       time.Time `json:"end_time"`
+	ValidatedTime time.Time `json:"validated_time"`
 }
 
 // PolicyEvalResult contains critical information to decide if the snapshot has to be triggered or not.
