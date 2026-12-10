@@ -7,28 +7,36 @@ import (
 )
 
 type SnapshotCreationFailure struct {
-	Service    string                      `json:"service"`
-	VMName     string                      `json:"virtual_machine_name"`
-	VMID       string                      `json:"virtual_machine_id"`
-	VolumeID   string                      `json:"volume_id"`
-	SnapshotID string                      `json:"snapshot_id"`
-	Message    string                      `json:"message"`
-	Window     policy.SnapshotPolicyWindow `json:"snapshot_window"`
+	Service          string                      `json:"service"`
+	VMName           string                      `json:"virtual_machine_name,omitempty"`
+	VMID             string                      `json:"virtual_machine_id,omitempty"`
+	ProjectID        string                      `json:"project_id"`
+	VolumeID         string                      `json:"volume_id"`
+	SnapshotName     string                      `json:"snapshot_name"`
+	SnapshotID       string                      `json:"snapshot_id"`
+	SnapshotMetadata policy.SnapshotMetadata     `json:"snapshot_metadata"`
+	Message          string                      `json:"message"`
+	Window           policy.SnapshotPolicyWindow `json:"snapshot_window"`
 }
 
 type SnapshotCreationSuccess struct {
 	Service              string                      `json:"service"`
 	VMName               string                      `json:"virtual_machine_name,omitempty"`
 	VMID                 string                      `json:"virtual_machine_id,omitempty"`
+	ProjectID            string                      `json:"project_id"`
 	VolumeID             string                      `json:"volume_id"`
+	SnapshotName         string                      `json:"snapshot_name"`
 	SnapshotID           string                      `json:"snapshot_id"`
-	SnapshotCreationTime time.Time                   `json:"snapshot_creation_time,omitempty"`
+	SnapshotMetadata     policy.SnapshotMetadata     `json:"snapshot_metadata"`
+	SnapshotCreationTime time.Time                   `json:"snapshot_creation_time"`
 	Window               policy.SnapshotPolicyWindow `json:"snapshot_window"`
 }
 
 type SnapshotExpiryFailure struct {
 	Service          string                  `json:"service"`
+	SnapshotName     string                  `json:"snapshot_name"`
 	SnapshotID       string                  `json:"snapshot_id"`
+	ProjectID        string                  `json:"project_id"`
 	VolumeID         string                  `json:"volume_id"`
 	SnapshotMetadata policy.SnapshotMetadata `json:"snapshot_metadata"`
 	Message          string                  `json:"message"`
@@ -36,7 +44,9 @@ type SnapshotExpiryFailure struct {
 
 type SnapshotExpirySuccess struct {
 	Service          string                  `json:"service"`
+	SnapshotName     string                  `json:"snapshot_name"`
 	SnapshotID       string                  `json:"snapshot_id"`
+	ProjectID        string                  `json:"project_id"`
 	VolumeID         string                  `json:"volume_id"`
 	SnapshotMetadata policy.SnapshotMetadata `json:"snapshot_metadata"`
 }
