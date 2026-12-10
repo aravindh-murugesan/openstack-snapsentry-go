@@ -3,8 +3,10 @@ package openstack
 import (
 	"context"
 	"fmt"
+	"net/http"
 
 	"github.com/aravindh-murugesan/openstack-snapsentry-go/internal/policy"
+	"github.com/gophercloud/gophercloud/v2"
 	"github.com/gophercloud/gophercloud/v2/openstack/blockstorage/v3/snapshots"
 )
 
@@ -88,7 +90,8 @@ func (c *Client) CreateManagedSnapshot(
 //
 // Returns:
 //   - RequestID: The OpenStack tracing ID for the delete operation.
-//   - Error: Returns an error if the delete request fails (e.g., 404 Not Found or 403 Forbidden).
+//   - Error: Returns an error if the delete request fails (e.g., 403 Forbidden or 409 Conflict).
+//     404 Not Found is treated as success because the snapshot is already gone.
 func (c *Client) DeleteSnapshot(ctx context.Context, snapshotID string) (RequestID string, Error error) {
 	var requestID string
 	deleteOperation := func(innerCtx context.Context) error {
@@ -97,14 +100,19 @@ func (c *Client) DeleteSnapshot(ctx context.Context, snapshotID string) (Request
 		deleteResult := snapshots.Delete(innerCtx, c.BlockStorageClient, snapshotID)
 		requestID = deleteResult.Header.Get("X-Openstack-Request-Id")
 
-		if deleteResult.Err != nil && deleteResult.StatusCode == 400 {
-			// Attempt a force delete operation when it fails with
-			forceDeleteResult := snapshots.ForceDelete(innerCtx, c.BlockStorageClient, snapshotID)
-			requestID = forceDeleteResult.Header.Get("X-Openstack-Request-Id")
+		if deleteResult.Err == nil || gophercloud.ResponseCodeIs(deleteResult.Err, http.StatusNotFound) {
+			return nil
+		}
+		if !gophercloud.ResponseCodeIs(deleteResult.Err, http.StatusBadRequest) {
+			return deleteResult.Err
+		}
 
-			if forceDeleteResult.Err != nil {
-				return forceDeleteResult.Err
-			}
+		// A 400 usually means the snapshot is stuck in a transient state, so fall back to force delete.
+		forceDeleteResult := snapshots.ForceDelete(innerCtx, c.BlockStorageClient, snapshotID)
+		requestID = forceDeleteResult.Header.Get("X-Openstack-Request-Id")
+
+		if forceDeleteResult.Err != nil && !gophercloud.ResponseCodeIs(forceDeleteResult.Err, http.StatusNotFound) {
+			return forceDeleteResult.Err
 		}
 
 		return nil
