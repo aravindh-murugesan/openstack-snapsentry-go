@@ -300,9 +300,12 @@ func processVolume(ctx context.Context, client *openstack.Client, vol volumes.Vo
 				successNotify := notifications.SnapshotCreationSuccess{
 					Service:              "snapsentry",
 					VMID:                 serverAttachmentIDs,
+					ProjectID:            client.ProjectID,
 					VolumeID:             vol.ID,
+					SnapshotName:         snapName,
 					SnapshotID:           createdSnap.ID,
 					SnapshotCreationTime: createdSnap.CreatedAt,
+					SnapshotMetadata:     result.Metadata,
 					Window:               result.Window,
 				}
 				jsonBytes, err := json.Marshal(successNotify)
@@ -329,12 +332,15 @@ func processVolume(ctx context.Context, client *openstack.Client, vol volumes.Vo
 			)
 
 			snapFailNotify := notifications.SnapshotCreationFailure{
-				Service:    "snapsentry",
-				VolumeID:   vol.ID,
-				VMID:       serverAttachmentIDs,
-				Window:     result.Window,
-				SnapshotID: createdSnap.ID,
-				Message:    fmt.Sprintf("Snapsentry Snapshot has failed due to %s. ", err),
+				Service:          "snapsentry",
+				VolumeID:         vol.ID,
+				ProjectID:        client.ProjectID,
+				VMID:             serverAttachmentIDs,
+				Window:           result.Window,
+				SnapshotID:       createdSnap.ID,
+				SnapshotName:     snapName,
+				SnapshotMetadata: result.Metadata,
+				Message:          fmt.Sprintf("Snapsentry Snapshot has failed due to %s. ", err),
 			}
 
 			// SAFETY CHECK: Orphaned Resource Cleanup

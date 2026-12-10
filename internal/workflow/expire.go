@@ -111,7 +111,9 @@ func processSnapshotExpiry(ctx context.Context, client openstack.Client, snap sn
 		if notifier != nil {
 			snapDelFailNotify := notifications.SnapshotExpiryFailure{
 				Service:          "snapsentry",
+				SnapshotName:     snap.Name,
 				SnapshotID:       snap.ID,
+				ProjectID:        client.ProjectID,
 				VolumeID:         snap.VolumeID,
 				SnapshotMetadata: *meta,
 				Message:          fmt.Sprintf("Failed to delete snapshot due to %s", err),
@@ -139,7 +141,9 @@ func processSnapshotExpiry(ctx context.Context, client openstack.Client, snap sn
 	if notifier != nil {
 		successNotify := notifications.SnapshotExpirySuccess{
 			Service:          "snapsentry",
+			SnapshotName:     snap.Name,
 			SnapshotID:       snap.ID,
+			ProjectID:        client.ProjectID,
 			VolumeID:         snap.VolumeID,
 			SnapshotMetadata: *meta,
 		}
