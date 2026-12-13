@@ -131,7 +131,8 @@ func RunKubeOperatorWorkflow(
 		plogger.Debug("Attempting to fetch the kubernetes deployment for the project")
 		deployments, err := k8sOrchestrator.ListProjectDeployment(ctx, namespace, projectInfo)
 		if err != nil {
-			plogger.Error("Failed to get deployment from kubernetes", "err", err)
+			plogger.Error("Failed to get deployment from kubernetes. Skipping further steps..", "err", err)
+			continue
 		}
 		if len(deployments) != 0 {
 			plogger.Info("Deployment exists for the project. No further actions operations to do.")
