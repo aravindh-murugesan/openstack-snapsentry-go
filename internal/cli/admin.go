@@ -51,6 +51,10 @@ var orchestratorCommand = &cobra.Command{
 			return fmt.Errorf("Either kubeconfig path or incluster flag has to be provider. Both of them cannot be provided at once.")
 		}
 
+		if adminOpts.ControllerNamespace == "" {
+			return fmt.Errorf("controller-namespace cannot be empty")
+		}
+
 		if adminOpts.Kubeconfig != "" {
 			_, err := os.Stat(adminOpts.Kubeconfig)
 			if err != nil {
@@ -63,7 +67,7 @@ var orchestratorCommand = &cobra.Command{
 	Run: func(cmd *cobra.Command, args []string) {
 
 		workflow.RunKubeOperatorWorkflow(
-			"snapsentry",
+			adminOpts.ControllerNamespace,
 			rootOpts.CloudProfile,
 			rootOpts.Timeout,
 			rootOpts.NotificationTargets,
