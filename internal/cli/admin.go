@@ -64,9 +64,8 @@ var orchestratorCommand = &cobra.Command{
 
 		return nil
 	},
-	Run: func(cmd *cobra.Command, args []string) {
-
-		workflow.RunKubeOperatorWorkflow(
+	RunE: func(cmd *cobra.Command, args []string) error {
+		return workflow.RunKubeOperatorWorkflow(
 			adminOpts.ControllerNamespace,
 			rootOpts.CloudProfile,
 			rootOpts.Timeout,
