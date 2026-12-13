@@ -7,6 +7,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -118,14 +119,14 @@ func (s *SnapsentryOrchestrator) ListProjectDeployment(
 	return s.listDeploymentHelper(ctx, namespace, options)
 }
 
-func (s *SnapsentryOrchestrator) CreateSnapsentryController(
-	ctx context.Context,
-	config *DeploymentConfig,
-) error {
+// deploymentName returns the name of the snapsentry deployment for a project.
+func deploymentName(projectInfo ProjectInfo) string {
+	return fmt.Sprintf("snapsentry-%s", projectInfo.ProjectID)
+}
 
-	if err := config.Validate(); err != nil {
-		return fmt.Errorf("CreateSnapsentryController validation failed for %s: %s", config.ProjectInfo, err.Error())
-	}
+// buildSnapsentryDeployment returns the desired deployment for a project. It is
+// shared by create and update so both produce the same spec.
+func buildSnapsentryDeployment(config *DeploymentConfig) (*appsv1.Deployment, error) {
 
 	labels := map[string]string{
 		"project-name": strings.ToLower(config.ProjectInfo.ProjectName),
@@ -134,26 +135,23 @@ func (s *SnapsentryOrchestrator) CreateSnapsentryController(
 		"app":          "snapsentry-go",
 	}
 
-	deploymentClient := s.client.AppsV1().Deployments(config.Namespace)
-
 	reqCPUQuantity, err := resource.ParseQuantity(config.RequestsCPU)
 	if err != nil {
-		return fmt.Errorf("invalid requests CPU quantity: %w", err)
+		return nil, fmt.Errorf("invalid requests CPU quantity: %w", err)
 	}
 	reqMemQuantity, err := resource.ParseQuantity(config.RequestsMemory)
 	if err != nil {
-		return fmt.Errorf("invalid requests memory quantity: %w", err)
+		return nil, fmt.Errorf("invalid requests memory quantity: %w", err)
 	}
 	limCPUQuantity, err := resource.ParseQuantity(config.LimitCPU)
 	if err != nil {
-		return fmt.Errorf("invalid limits CPU quantity: %w", err)
+		return nil, fmt.Errorf("invalid limits CPU quantity: %w", err)
 	}
 	limMemQuantity, err := resource.ParseQuantity(config.LimitMemory)
 	if err != nil {
-		return fmt.Errorf("invalid limits memory quantity: %w", err)
+		return nil, fmt.Errorf("invalid limits memory quantity: %w", err)
 	}
 
-	deploymentName := fmt.Sprintf("snapsentry-%s", config.ProjectInfo.ProjectID)
 	cloudName := fmt.Sprintf(
 		"snapsentry-%s-%s", config.ProjectInfo.ProjectName, config.ProjectInfo.ProjectID,
 	) // Opinitated. Secret should be created like this.
@@ -184,7 +182,7 @@ func (s *SnapsentryOrchestrator) CreateSnapsentryController(
 	snapsentryController := &appsv1.Deployment{
 		APIVersion: "apps/v1",
 		Kind:       "Deployment",
-		Name:       deploymentName,
+		Name:       deploymentName(config.ProjectInfo),
 		Namespace:  config.Namespace,
 		Labels:     labels,
 		Spec: appsv1.DeploymentSpec{
@@ -239,10 +237,86 @@ func (s *SnapsentryOrchestrator) CreateSnapsentryController(
 		},
 	}
 
+	return snapsentryController, nil
+}
+
+func (s *SnapsentryOrchestrator) CreateSnapsentryController(
+	ctx context.Context,
+	config *DeploymentConfig,
+) error {
+
+	if err := config.Validate(); err != nil {
+		return fmt.Errorf("CreateSnapsentryController validation failed for %s: %s", config.ProjectInfo, err.Error())
+	}
+
+	snapsentryController, err := buildSnapsentryDeployment(config)
+	if err != nil {
+		return err
+	}
+
+	deploymentClient := s.client.AppsV1().Deployments(config.Namespace)
 	_, err = deploymentClient.Create(ctx, snapsentryController, metav1.CreateOptions{})
 	if err != nil {
 		return fmt.Errorf("failed to create deployment: %w", err)
 	}
 
 	return nil
+}
+
+// UpdateSnapsentryController brings an existing snapsentry deployment in line
+// with config: image, args (log level, schedules, notifiers), resources and
+// strategy. It reports whether the pod template changed, which means
+// Kubernetes rolls out a new pod.
+//
+// Replicas are left as they are, so an admin can scale a project to 0 to pause
+// it. Annotations on the pod template are kept, so a manual
+// "kubectl rollout restart" is not undone and does not cause another rollout.
+func (s *SnapsentryOrchestrator) UpdateSnapsentryController(
+	ctx context.Context,
+	config *DeploymentConfig,
+) (bool, error) {
+
+	if err := config.Validate(); err != nil {
+		return false, fmt.Errorf("UpdateSnapsentryController validation failed for %s: %s", config.ProjectInfo, err.Error())
+	}
+
+	desired, err := buildSnapsentryDeployment(config)
+	if err != nil {
+		return false, err
+	}
+
+	deploymentClient := s.client.AppsV1().Deployments(config.Namespace)
+	existing, err := deploymentClient.Get(ctx, desired.Name, metav1.GetOptions{})
+	if err != nil {
+		return false, fmt.Errorf("failed to get deployment %s: %w", desired.Name, err)
+	}
+
+	// The selector cannot be changed on an existing deployment. It holds the
+	// project labels, so it only differs when the project was renamed.
+	if !equality.Semantic.DeepEqual(existing.Spec.Selector, desired.Spec.Selector) {
+		return false, fmt.Errorf(
+			"deployment %s has selector %v but %v is wanted; the selector cannot be changed in place",
+			desired.Name, existing.Spec.Selector.MatchLabels, desired.Spec.Selector.MatchLabels,
+		)
+	}
+
+	if existing.Labels == nil {
+		existing.Labels = map[string]string{}
+	}
+	for k, v := range desired.Labels {
+		existing.Labels[k] = v
+	}
+
+	desired.Spec.Template.Annotations = existing.Spec.Template.Annotations
+	existing.Spec.Template = desired.Spec.Template
+	existing.Spec.Strategy = desired.Spec.Strategy
+
+	updated, err := deploymentClient.Update(ctx, existing, metav1.UpdateOptions{})
+	if err != nil {
+		return false, fmt.Errorf("failed to update deployment %s: %w", desired.Name, err)
+	}
+
+	// The API server only bumps the generation when the spec changes after
+	// defaulting, so an unchanged config leaves it as it was.
+	return updated.Generation != existing.Generation, nil
 }
