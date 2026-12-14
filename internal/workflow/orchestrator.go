@@ -18,7 +18,8 @@ import (
 // multiple OpenStack projects.
 //
 // It performs a discovery phase to identify subscribed projects, checks for existing
-// Kubernetes deployments, and for any missing deployments, it automates:
+// Kubernetes deployments, updates existing deployments to match the current
+// configuration, and for any missing deployments, it automates:
 //  1. The creation of specialized OpenStack service users.
 //  2. The generation of a clouds.yaml configuration stored as a Kubernetes Secret.
 //  3. The rollout of a Snapsentry Deployment in the specified K8s namespace.
@@ -131,10 +132,37 @@ func RunKubeOperatorWorkflow(
 		plogger.Debug("Attempting to fetch the kubernetes deployment for the project")
 		deployments, err := k8sOrchestrator.ListProjectDeployment(ctx, namespace, projectInfo)
 		if err != nil {
-			plogger.Error("Failed to get deployment from kubernetes", "err", err)
+			plogger.Error("Failed to get deployment from kubernetes. Skipping further steps..", "err", err)
+			continue
 		}
+
+		deploymentConfig := k8sorchestrator.DeploymentConfig{
+			Namespace:           namespace,
+			ProjectInfo:         projectInfo,
+			RequestsCPU:         requestsCPU,
+			RequestsMemory:      requestsMem,
+			LimitCPU:            limitsCPU,
+			LimitMemory:         limitsMem,
+			Image:               snapsentryImage,
+			LogLevel:            logLevel,
+			NotificationTargets: notificationTargets,
+			// CreationCron and ExpiryCron are optional.
+		}
+
 		if len(deployments) != 0 {
-			plogger.Info("Deployment exists for the project. No further actions operations to do.")
+			// The deployment already has its OpenStack user and secret, so only
+			// the deployment itself is brought in line with the current config.
+			plogger.Debug("Deployment exists for the project. Attempting to update it")
+			rolledOut, err := k8sOrchestrator.UpdateSnapsentryController(ctx, &deploymentConfig)
+			if err != nil {
+				plogger.Error("Failed to update the snapsentry deployment for project", "err", err)
+				continue
+			}
+			if rolledOut {
+				plogger.Info("Updated the snapsentry deployment for project", "namespace", namespace)
+			} else {
+				plogger.Info("Snapsentry deployment for project is up to date", "namespace", namespace)
+			}
 			continue
 		}
 
@@ -195,19 +223,6 @@ clouds:
 			continue
 		}
 		plogger.Info("Successfully created kubernetes secret for the project", "secret_name", secret.Name)
-
-		deploymentConfig := k8sorchestrator.DeploymentConfig{
-			Namespace:           namespace,
-			ProjectInfo:         projectInfo,
-			RequestsCPU:         requestsCPU,
-			RequestsMemory:      requestsMem,
-			LimitCPU:            limitsCPU,
-			LimitMemory:         limitsMem,
-			Image:               snapsentryImage,
-			LogLevel:            logLevel,
-			NotificationTargets: notificationTargets,
-			// CreationCron and ExpiryCron are optional.
-		}
 
 		err = k8sOrchestrator.CreateSnapsentryController(ctx, &deploymentConfig)
 		if err != nil {
